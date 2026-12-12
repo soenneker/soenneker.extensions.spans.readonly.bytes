@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Buffers;
 using System.Diagnostics.Contracts;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -20,6 +21,13 @@ public static class ReadOnlySpanByteExtension
     private static readonly Sha256HashingUtil _sha256 = new();
 
     private const int _probeLimit = 512;
+
+    // C0 controls other than tab, LF, and CR contribute to the binary threshold.
+    private static readonly SearchValues<byte> _binaryControls = SearchValues.Create((ReadOnlySpan<byte>)
+    [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 14, 15,
+        16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+    ]);
 
     // 32 bytes hash => 64 hex chars
     private const int _sha256Bytes = 32;
@@ -236,49 +244,38 @@ public static class ReadOnlySpanByteExtension
         int limit = utf8.Length <= _probeLimit ? utf8.Length : _probeLimit;
         ReadOnlySpan<byte> head = utf8[..limit];
 
-        // Ordinary text without controls needs no byte-by-byte density scan.
-        if (head.IndexOfAnyInRange((byte)0, (byte)0x1f) < 0)
+        int control = head.IndexOfAnyInRange((byte)0, (byte)0x1f);
+        if (control < 0)
         {
-            int first = head.IndexOfAnyExcept((byte)' ');
-            if (first < 0)
+            int start = head.IndexOfAnyExcept((byte)' ');
+            if (start < 0)
                 return utf8.Length == head.Length ? ContentKind.Unknown : ContentKind.Text;
-            return ClassifyFirstByte(head[first]);
+
+            return ClassifyFirstByte(head[start]);
         }
 
-        int cutoff = limit / 10 + 1;
-        int controls = 0;
-        byte firstNonWhitespace = 0;
-        bool foundFirstNonWhitespace = false;
-
-        for (int i = 0; i < head.Length; i++)
+        // Skip runs of ordinary text, including tabs and newlines. Once a binary
+        // control is found, count the rest directly so dense binary data stays cheap.
+        ReadOnlySpan<byte> remaining = head[control..];
+        int index = remaining.IndexOfAny(_binaryControls);
+        if (index >= 0)
         {
-            byte b = head[i];
-
-            if (b == 0)
-                return ContentKind.Binary;
-
-            if (b < 0x20)
+            int allowed = limit / 10;
+            foreach (byte b in remaining[index..])
             {
-                if (b != (byte)'\t' && b != (byte)'\n' && b != (byte)'\r')
-                {
-                    if (++controls >= cutoff)
-                        return ContentKind.Binary;
-                }
+                if (b == 0)
+                    return ContentKind.Binary;
 
-                continue;
-            }
-
-            if (!foundFirstNonWhitespace && b != (byte)' ')
-            {
-                firstNonWhitespace = b;
-                foundFirstNonWhitespace = true;
+                if (b < 0x20 && b is not (9 or 10 or 13) && allowed-- == 0)
+                    return ContentKind.Binary;
             }
         }
 
-        if (!foundFirstNonWhitespace)
+        int first = head.IndexOfAnyExceptInRange((byte)0, (byte)' ');
+        if (first < 0)
             return utf8.Length == head.Length ? ContentKind.Unknown : ContentKind.Text;
 
-        return ClassifyFirstByte(firstNonWhitespace);
+        return ClassifyFirstByte(head[first]);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
