@@ -46,7 +46,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Soenneker.Enums.ContentKinds" Version="11.0.98" />
+        <PackageReference Include="Soenneker.Enums.ContentKinds" Version="11.0.99" />
         <PackageReference Include="Soenneker.Hashing.Sha256" Version="11.0.28" />
     </ItemGroup>
 </Project>
