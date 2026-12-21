@@ -191,8 +191,15 @@ public static class ReadOnlySpanByteExtension
         if (length != rightAscii.Length)
             return false;
 
-        if (length >= 8 && Ascii.IsValid(leftAscii) && Ascii.IsValid(rightAscii))
-            return Ascii.EqualsIgnoreCase(leftAscii, rightAscii);
+        if (length >= 8)
+        {
+            if (Ascii.EqualsIgnoreCase(leftAscii, rightAscii))
+                return true;
+
+            // Only pairs with non-ASCII bytes on both sides can still match byte-for-byte.
+            if (Ascii.IsValid(leftAscii) || Ascii.IsValid(rightAscii))
+                return false;
+        }
 
         for (int i = 0; i < length; i++)
         {
