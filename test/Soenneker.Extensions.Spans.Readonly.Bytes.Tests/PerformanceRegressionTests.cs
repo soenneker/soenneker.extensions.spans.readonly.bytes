@@ -47,4 +47,41 @@ public class PerformanceRegressionTests
         data[511] = 0;
         ((ReadOnlySpan<byte>)data).Classify().Should().Be(ContentKind.Binary);
     }
+
+    [Test]
+    public void Binary_threshold_counts_only_binary_controls_across_runs()
+    {
+        byte[] bytes = new byte[100];
+        Array.Fill(bytes, (byte)'x');
+        ReadOnlySpan<byte> input = bytes;
+        for (int i = 0; i < 10; i++)
+            bytes[i * 10] = 1;
+
+        bytes[1] = 9;
+        bytes[2] = 10;
+        bytes[3] = 13;
+        input.Classify().Should().Be(ContentKind.Text);
+        bytes[4] = 2;
+        input.Classify().Should().Be(ContentKind.Binary);
+        bytes[4] = 0;
+        bytes[90] = (byte)'x';
+        input.Classify().Should().Be(ContentKind.Binary);
+    }
+
+    [Test]
+    public void Long_byte_comparison_folds_only_ascii_letters()
+    {
+        byte[] bytes = new byte[128];
+        Array.Fill(bytes, (byte)'A');
+        ReadOnlySpan<byte> input = bytes;
+        input.ContainsNonAscii().Should().BeFalse();
+        bytes[100] = 0xc0;
+        input.ContainsNonAscii().Should().BeTrue();
+        byte[] other = input.ToArray();
+        input.Utf8AsciiEqualsIgnoreCase(other).Should().BeTrue();
+        other[0] = (byte)'a';
+        input.Utf8AsciiEqualsIgnoreCase(other).Should().BeTrue();
+        other[100] = 0xe0;
+        input.Utf8AsciiEqualsIgnoreCase(other).Should().BeFalse();
+    }
 }

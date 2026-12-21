@@ -168,7 +168,7 @@ public static class ReadOnlySpanByteExtension
     /// <see langword="true"/> if at least one byte is greater than 0x7F; otherwise, <see langword="false"/>.
     /// </returns>
     [Pure, MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool ContainsNonAscii(this ReadOnlySpan<byte> utf8) => utf8.IndexOfAnyInRange((byte)0x80, (byte)0xFF) >= 0;
+    public static bool ContainsNonAscii(this ReadOnlySpan<byte> utf8) => !Ascii.IsValid(utf8);
 
     /// <summary>
     /// Performs a case-insensitive comparison of two ASCII byte spans.
@@ -193,12 +193,15 @@ public static class ReadOnlySpanByteExtension
 
         if (length >= 8)
         {
-            if (Ascii.EqualsIgnoreCase(leftAscii, rightAscii))
+            if (leftAscii == rightAscii || Ascii.EqualsIgnoreCase(leftAscii, rightAscii))
                 return true;
 
             // Only pairs with non-ASCII bytes on both sides can still match byte-for-byte.
             if (Ascii.IsValid(leftAscii) || Ascii.IsValid(rightAscii))
                 return false;
+
+            if (leftAscii.SequenceEqual(rightAscii))
+                return true;
         }
 
         for (int i = 0; i < length; i++)
@@ -261,20 +264,26 @@ public static class ReadOnlySpanByteExtension
             return ClassifyFirstByte(head[start]);
         }
 
-        // Skip runs of ordinary text, including tabs and newlines. Once a binary
-        // control is found, count the rest directly so dense binary data stays cheap.
         ReadOnlySpan<byte> remaining = head[control..];
-        int index = remaining.IndexOfAny(_binaryControls);
-        if (index >= 0)
+        int allowed = limit / 10;
+        while (!remaining.IsEmpty)
         {
-            int allowed = limit / 10;
-            foreach (byte b in remaining[index..])
+            int index = remaining.IndexOfAny(_binaryControls);
+            if (index < 0)
+                break;
+
+            if (remaining[index] == 0 || allowed-- == 0)
+                return ContentKind.Binary;
+
+            remaining = remaining[(index + 1)..];
+            // Dense control runs are cheaper to count directly than to repeatedly start a search.
+            while (!remaining.IsEmpty && remaining[0] < 0x20)
             {
-                if (b == 0)
+                byte controlByte = remaining[0];
+                if (controlByte == 0 || (controlByte is not (9 or 10 or 13) && allowed-- == 0))
                     return ContentKind.Binary;
 
-                if (b < 0x20 && b is not (9 or 10 or 13) && allowed-- == 0)
-                    return ContentKind.Binary;
+                remaining = remaining[1..];
             }
         }
 
